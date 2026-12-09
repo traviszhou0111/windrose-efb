@@ -1,0 +1,9 @@
+# Render blueprint: one free Node web service. Render supplies PORT and HTTPS.
+services:
+  - type: web
+    name: windrose-efb
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/status

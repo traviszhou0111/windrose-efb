@@ -4,5 +4,6 @@
   "private": true,
   "description": "Lightweight electronic flight bag web app with live aviation data",
   "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
   "dependencies": { "leaflet": "1.9.4" }
 }

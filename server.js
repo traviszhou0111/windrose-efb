@@ -474,7 +474,8 @@ http.createServer(handler).listen(PORT, '0.0.0.0', () => {
   ips.forEach(ip => console.log('On your iPad (same Wi-Fi): http://' + ip + ':' + PORT + '   or with GPS: https://' + ip + ':' + TLS_PORT));
 });
 // HTTPS with a self-signed certificate so iPad Safari will allow GPS (geolocation needs a secure page).
-try {
+// Skipped on a hosting service, which provides real HTTPS itself.
+if (!process.env.RENDER && !process.env.NO_TLS) try {
   const key = path.join(DATA, 'key.pem'), cert = path.join(DATA, 'cert.pem');
   if (!fs.existsSync(key) || !fs.existsSync(cert)) execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '800', '-subj', '/CN=windrose-efb.local'], { stdio: 'ignore' });
   https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, handler).listen(TLS_PORT, '0.0.0.0').on('error', e => console.warn('HTTPS disabled: ' + e.message));
