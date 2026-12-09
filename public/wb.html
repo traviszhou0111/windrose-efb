@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="W&amp;B">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Weight and Balance</title>
+<meta name="claude:search" content="An electronic flight bag style weight and balance page for a two-seat trainer airplane. Pick who sits in each seat from a saved people list, set baggage and fuel with steppers and a slider, and see ramp, takeoff, landing and zero-fuel weight and CG on a cabin diagram and a CG envelope graph. Save loading scenarios and check density altitude.">
+<style>
+/* VOICE: cockpit instrument: dark, calm, numbers first
+   IDEA: an EFB loading page: seats you fill, a graph that answers
+   PICTURE: top-down cabin with each station's load written on it, beside the CG envelope
+   COLOUR/TYPE: night panel slate, sky cyan for the envelope, green/red only for limits; system font
+   LAYOUT: summary strip, then loading list | cabin + graph; stacks in portrait under 820px */
+:root{--bg:#0f1418;--panel:#172027;--panel2:#1e2a33;--ink:#eef3f6;--mute:#93a4b0;--line:#2b3943;--sky:#4cc3e8;--env:#1f4b5c;--ok:#35d07f;--bad:#ff5c5c;--warn:#ffc94d;--btn:#25333d}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){--bg:#eef2f5;--panel:#fff;--panel2:#f5f8fa;--ink:#101a20;--mute:#5a6a75;--line:#d5dde3;--sky:#0a8fbf;--env:#cdeaf5;--ok:#0f8a4c;--bad:#d32f2f;--warn:#9a6a00;--btn:#e6edf1}}
+:root[data-theme=light]{--bg:#eef2f5;--panel:#fff;--panel2:#f5f8fa;--ink:#101a20;--mute:#5a6a75;--line:#d5dde3;--sky:#0a8fbf;--env:#cdeaf5;--ok:#0f8a4c;--bad:#d32f2f;--warn:#9a6a00;--btn:#e6edf1}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;-webkit-text-size-adjust:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.bar h1{font-size:20px;margin:0;font-weight:700;margin-right:auto}
+.bar h1 small{display:block;font-size:13px;color:var(--mute);font-weight:400}
+select,input,button,textarea{font:inherit;font-size:16px;color:var(--ink)}
+select{min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--btn);padding:0 10px;-webkit-appearance:none;appearance:none}
+button{min-height:40px;padding:0 14px;border-radius:8px;border:0;background:var(--btn);font-weight:600;cursor:pointer}
+button.pri{background:var(--sky);color:#04212c}
+button:focus,input:focus,select:focus,textarea:focus{outline:2px solid var(--sky);outline-offset:1px}
+.sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.tile{background:var(--panel);padding:10px 14px;border-top:4px solid var(--ok)}
+.tile.bad{border-top-color:var(--bad)}
+.tile span{font-size:13px;color:var(--mute);display:block}
+.tile b{font-size:clamp(20px,3vw,28px);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tile i{font-style:normal;display:block;font-size:14px;color:var(--mute);white-space:nowrap}
+.tile em{font-style:normal;font-size:13px;font-weight:700}
+.tile em.ok{color:var(--ok)}.tile em.bad{color:var(--bad)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:14px 16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.card h2{font-size:13px;color:var(--mute);margin:0;padding:10px 14px;font-weight:600;background:var(--panel2);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.st{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 14px;border-bottom:1px solid var(--line);align-items:center}
+.st:last-child{border-bottom:0}
+.st .nm{font-weight:600}
+.st .nm small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.st select{grid-column:1/-1;width:100%}
+.step{display:flex;align-items:center;gap:4px}
+.step button{width:44px;padding:0;font-size:22px;min-height:44px}
+.step input{width:76px;min-height:44px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-variant-numeric:tabular-nums}
+.st.over .step input{border-color:var(--bad);color:var(--bad)}
+.fuel input[type=range]{grid-column:1/-1;width:100%;height:44px;accent-color:var(--sky)}
+.chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:36px;font-size:14px}
+.side{display:grid;gap:14px;align-content:start}
+.cabin{height:300px;position:relative}
+.fig{position:relative;height:330px}
+.cabin svg,.fig svg{position:absolute;top:0;left:0;width:100%;height:100%}
+.msgs{list-style:none;margin:0;padding:0}
+.msgs li{padding:9px 14px;border-bottom:1px solid var(--line);font-size:15px;display:flex;gap:8px}
+.msgs li:last-child{border-bottom:0}
+.msgs li.bad::before{content:"✕";color:var(--bad);font-weight:700}
+.msgs li.warn::before{content:"!";color:var(--warn);font-weight:800;width:10px;text-align:center}
+.msgs li.ok::before{content:"✓";color:var(--ok);font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-size:13px;color:var(--mute);font-weight:600}
+tr.tot td{font-weight:700;background:var(--panel2)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.wide{padding:0 16px 16px;display:grid;gap:14px}
+.da{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:12px 14px}
+.da label{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
+.da input,.frm input{width:100%;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.da .out{background:var(--panel2);border-radius:8px;padding:6px 10px}
+.da .out b{font-size:20px;display:block}
+details>summary{list-style:none;cursor:pointer;padding:14px;font-weight:700;display:flex;justify-content:space-between}
+details>summary::-webkit-details-marker{display:none}
+details>summary::after{content:"＋";color:var(--mute)}
+details[open]>summary::after{content:"－"}
+.frm{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 16px;padding:0 14px 14px}
+.frm label{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
+textarea{width:100%;min-height:120px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-family:ui-monospace,Menlo,monospace;font-size:15px}
+.row{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 14px}
+.ppl{padding:4px 14px 10px}
+.ppl div{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.ppl div span{flex:1}
+.note{font-size:13px;color:var(--mute);padding:0 14px 12px;margin:0}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+.dlg.on{display:flex}
+.dlg>div{background:var(--panel);border-radius:14px;padding:18px;width:100%;max-width:360px;border:1px solid var(--line)}
+.dlg h3{margin:0 0 10px;font-size:18px}
+.dlg input{width:100%;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);margin-bottom:10px}
+.toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
+.toast.on{opacity:1}
+@media (max-width:820px){.main{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){.sum{grid-template-columns:repeat(2,minmax(0,1fr))}.cabin{height:260px}.fig{height:280px}}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1 id="ttl">Weight &amp; balance<small id="acname"></small></h1>
+  <select id="plane" aria-label="Aircraft"></select>
+  <select id="scen" aria-label="Saved scenarios"></select>
+  <button id="savescen">Save</button>
+  <button id="clear">Clear</button>
+</div>
+
+<div id="errbox" style="display:none;background:#5c1a1a;color:#fff;padding:12px 16px;font-size:15px"></div>
+<div class="sum" id="sum"></div>
+
+<div class="main">
+  <div class="card">
+    <h2>Loading <span id="useful"></span></h2>
+    <div id="stations"></div>
+    <div class="st fuel">
+      <div class="nm">Fuel<small id="fuelsub"></small></div>
+      <div class="step"><button data-f="-1" aria-label="Less fuel">−</button><input type="number" id="fuel" inputmode="decimal" step="0.5" aria-label="Fuel gallons"><button data-f="1" aria-label="More fuel">+</button></div>
+      <input type="range" id="fuelr" min="0" step="0.5" aria-label="Fuel slider">
+      <div class="chips" id="fuelchips"></div>
+    </div>
+    <div class="st">
+      <div class="nm">Planned flight time<small id="burnsub"></small></div>
+      <div class="step"><button data-h="-0.1" aria-label="Less time">−</button><input type="number" id="hrs" inputmode="decimal" step="0.1" aria-label="Hours"><button data-h="0.1" aria-label="More time">+</button></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="card"><h2>Cabin</h2><div class="cabin"><svg id="cab" viewBox="0 0 320 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cabin loading diagram"></svg></div></div>
+    <div class="card"><h2>CG envelope <span>T takeoff · L landing · Z zero fuel</span></h2><div class="fig" id="fig"><svg id="chart" role="img" aria-label="CG envelope graph"></svg></div></div>
+    <div class="card"><h2>Checks</h2><ul class="msgs" id="msgs"></ul></div>
+  </div>
+</div>
+
+<div class="wide">
+  <div class="card"><h2>Loading details</h2><div class="scroll"><table id="tbl"></table></div></div>
+
+  <div class="card">
+    <h2>Density altitude</h2>
+    <div class="da">
+      <div><label for="elev">Field elevation ft</label><input type="number" id="elev" inputmode="decimal"></div>
+      <div><label for="alt">Altimeter inHg</label><input type="number" id="alt" inputmode="decimal" step="0.01"></div>
+      <div><label for="oat">OAT °C</label><input type="number" id="oat" inputmode="decimal"></div>
+      <div class="out"><label>Pressure altitude</label><b id="pa">—</b></div>
+      <div class="out"><label>Density altitude</label><b id="dalt">—</b></div>
+    </div>
+  </div>
+
+  <details class="card">
+    <summary>People</summary>
+    <div class="ppl" id="ppl"></div>
+    <div class="row"><button id="addp" class="pri">Add person</button></div>
+    <p class="note">Saved people appear in each seat's picker. Weigh in with headset and flight bag.</p>
+  </details>
+
+  <details class="card">
+    <summary>Aircraft profile</summary>
+    <div class="frm">
+      <div><label for="p_tail">Name</label><input type="text" id="p_tail"></div>
+      <div><label for="p_ew">Empty weight lb</label><input type="number" id="p_ew" inputmode="decimal"></div>
+      <div><label for="p_earm">Empty weight arm in</label><input type="number" id="p_earm" inputmode="decimal" step="0.01"></div>
+      <div><label for="p_ramp">Max ramp lb</label><input type="number" id="p_ramp" inputmode="decimal"></div>
+      <div><label for="p_to">Max takeoff lb</label><input type="number" id="p_to" inputmode="decimal"></div>
+      <div><label for="p_ldg">Max landing lb</label><input type="number" id="p_ldg" inputmode="decimal"></div>
+      <div><label for="p_zfw">Max non-fuel lb (0 = none)</label><input type="number" id="p_zfw" inputmode="decimal"></div>
+      <div><label for="p_bag">Combined baggage max lb</label><input type="number" id="p_bag" inputmode="decimal"></div>
+      <div><label for="p_farm">Fuel arm in</label><input type="number" id="p_farm" inputmode="decimal" step="0.1"></div>
+      <div><label for="p_fmax">Usable fuel gal</label><input type="number" id="p_fmax" inputmode="decimal"></div>
+      <div><label for="p_flb">Fuel lb/gal</label><input type="number" id="p_flb" inputmode="decimal" step="0.1"></div>
+      <div><label for="p_gph">Fuel burn gal/hr</label><input type="number" id="p_gph" inputmode="decimal" step="0.1"></div>
+      <div><label for="p_taxi">Start/taxi fuel lb</label><input type="number" id="p_taxi" inputmode="decimal"></div>
+    </div>
+    <div class="frm">
+      <div><label for="p_st">Stations: name, arm, max lb, seat or bag</label><textarea id="p_st"></textarea></div>
+      <div><label for="p_env">CG envelope corners: CG in, weight lb</label><textarea id="p_env"></textarea></div>
+    </div>
+    <div class="row"><button class="pri" id="savep">Save profile</button><button id="resetp">Reset to W&amp;B sheet</button><button id="newp">Save as new aircraft</button><button id="delp">Delete this aircraft</button></div>
+    <p class="note" id="pnote"></p>
+  </details>
+</div>
+
+<div class="dlg" id="dlg"><div><h3 id="dlgt"></h3><input type="text" id="dlgn" placeholder="Name"><input type="number" id="dlgw" inputmode="decimal" placeholder="Weight lb"><div class="row" style="padding:0"><button class="pri" id="dlgok">Save</button><button id="dlgx">Cancel</button></div></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+window.onerror=function(m,src,l,c){var d=document.getElementById('errbox');if(d){d.style.display='block';d.textContent='Something went wrong: '+m+' (line '+l+':'+c+'). Send a screenshot of this to Claude.'}};
+</script>
+<script>
+(function(){
+'use strict';
+const KEY='wb2';
+const N6230Q={id:'N6230Q',src:'N6230Q weight & balance sheet printed 7/2/2026',tail:'N6230Q · Cessna 152',ew:1175.27,earm:29.9,ramp:1675,to:1670,ldg:1670,zfw:1649,bag:120,farm:42,fmax:24.5,flb:6,gph:6,taxi:5,
+  st:[{n:'Pilot',arm:39,max:0,k:'seat'},{n:'Passenger',arm:39,max:0,k:'seat'},{n:'Cabin baggage',arm:64,max:120,k:'bag'},{n:'Aft baggage',arm:84,max:40,k:'bag'}],
+  env:[[31,1000],[31,1350],[32.65,1670],[36.5,1670],[36.5,1000]]};
+const N5246Q={id:'N5246Q',src:'N5246Q weight & balance sheet printed 7/2/2026 (no max non-fuel weight listed)',tail:'N5246Q · Cessna 152',ew:1167.11,earm:30.3202,ramp:1675,to:1670,ldg:1670,zfw:0,bag:120,farm:42,fmax:24.5,flb:6,gph:6,taxi:5,
+  st:[{n:'Pilot',arm:39,max:0,k:'seat'},{n:'Passenger',arm:39,max:0,k:'seat'},{n:'Cabin baggage',arm:64,max:120,k:'bag'},{n:'Aft baggage',arm:84,max:40,k:'bag'}],
+  env:[[31,1000],[31,1350],[32.6,1670],[36.5,1670],[36.5,1000]]};
+const DEF={N6230Q:N6230Q,N5246Q:N5246Q};
+const $=id=>document.getElementById(id);
+const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
+const f0=n=>Math.round(n).toLocaleString();
+const f2=n=>n.toFixed(2);
+const clone=o=>JSON.parse(JSON.stringify(o));
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1600)};
+
+let S=null;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||(!S.p&&!S.planes)){
+  let old=null;try{old=JSON.parse(localStorage.getItem('wb1'))}catch(e){}
+  S={p:clone(N6230Q),people:[{n:'Me',w:150},{n:'Instructor',w:180}],w:[0,0,0,0],who:['','','',''],fuel:24.5,hrs:1.2,scen:[],da:(old&&old.da)||{elev:'',alt:29.92,oat:15}};
+}
+if(!S.planes){if(!S.p.id&&/6230Q/.test(S.p.tail||''))S.p.id='N6230Q';S.planes=[S.p];S.ci=0}
+if(!S.planes.some(x=>x.id==='N5246Q'))S.planes.push(clone(N5246Q));
+if(!S.me150){S.people.forEach(x=>{if(x.n==='Me')x.w=150});if(!S.people.some(x=>x.n==='Me'))S.people.unshift({n:'Me',w:150});S.who.forEach((x,k)=>{if(x==='Me')S.w[k]=150});S.me150=1}
+if(!(S.ci>=0&&S.ci<S.planes.length))S.ci=0;
+S.p=S.planes[S.ci];
+const save=()=>{try{const o=Object.assign({},S);delete o.p;localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}};
+function buildPlanes(){$('plane').innerHTML=S.planes.map((x,i)=>'<option value="'+i+'"'+(i===S.ci?' selected':'')+'>'+esc((x.tail||'').split(' ')[0]||('Aircraft '+(i+1)))+'</option>').join('');$('delp').style.display=S.planes.length>1?'':'none'}
+$('plane').addEventListener('change',()=>{S.ci=+$('plane').value;S.p=S.planes[S.ci];save();fillProfile();buildStations();calc();toast((S.p.tail||'').split(' ')[0]+' selected')});
+const fit=()=>{const n=S.p.st.length;while(S.w.length<n){S.w.push(0);S.who.push('')}S.w.length=n;S.who.length=n};
+
+function buildStations(){
+  fit();const p=S.p;
+  $('stations').innerHTML=p.st.map((s,i)=>{
+    const sel=s.k==='seat'?'<select data-who="'+i+'" aria-label="'+esc(s.n)+' person"><option value="">Choose person…</option>'+S.people.map(q=>'<option value="'+esc(q.n)+'"'+(S.who[i]===q.n?' selected':'')+'>'+esc(q.n)+' · '+q.w+' lb</option>').join('')+'<option value="__custom"'+(S.who[i]==='__custom'?' selected':'')+'>Other (type weight)</option></select>':'';
+    return '<div class="st" id="row'+i+'"><div class="nm">'+esc(s.n)+'<small>arm '+s.arm+(s.max?' · max '+s.max+' lb':'')+'</small></div>'+
+      '<div class="step"><button data-i="'+i+'" data-d="-5" aria-label="minus 5">−</button><input type="number" inputmode="decimal" data-w="'+i+'" value="'+(S.w[i]||'')+'" placeholder="0" aria-label="'+esc(s.n)+' weight"><button data-i="'+i+'" data-d="5" aria-label="plus 5">+</button></div>'+sel+'</div>'}).join('');
+  $('acname').textContent=p.tail;
+  $('fuelr').max=p.fmax;
+  $('fuelsub').textContent='gal · arm '+p.farm+' · usable '+p.fmax;
+  $('fuelchips').innerHTML=[['Full',1],['¾',.75],['½',.5],['¼',.25],['Empty',0]].map(a=>'<button data-fc="'+a[1]+'">'+a[0]+'</button>').join('');
+  $('fuel').value=S.fuel;$('fuelr').value=S.fuel;$('hrs').value=S.hrs;
+  buildScen();
+}
+$('stations').addEventListener('input',e=>{const t=e.target;if(t.dataset.w!=null){S.w[+t.dataset.w]=num(t.value);if(S.who[+t.dataset.w]&&S.who[+t.dataset.w]!=='__custom'){S.who[+t.dataset.w]='__custom';const sl=document.querySelector('[data-who="'+t.dataset.w+'"]');if(sl)sl.value='__custom'}calc()}});
+$('stations').addEventListener('change',e=>{const t=e.target;if(t.dataset.who==null)return;const i=+t.dataset.who;S.who[i]=t.value;const q=S.people.filter(x=>x.n===t.value)[0];
+  if(q)S.w[i]=q.w;else if(!t.value)S.w[i]=0;
+  const inp=document.querySelector('[data-w="'+i+'"]');inp.value=S.w[i]||'';if(t.value==='__custom')inp.focus();calc()});
+$('stations').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.dataset.d==null)return;const i=+b.dataset.i;S.w[i]=Math.max(0,(S.w[i]||0)+num(b.dataset.d));
+  document.querySelector('[data-w="'+i+'"]').value=S.w[i]||'';calc()});
+const setFuel=v=>{S.fuel=Math.max(0,Math.min(S.p.fmax,Math.round(v*2)/2));$('fuel').value=S.fuel;$('fuelr').value=S.fuel;calc()};
+$('fuel').addEventListener('input',()=>{S.fuel=num($('fuel').value);$('fuelr').value=S.fuel;calc()});
+$('fuelr').addEventListener('input',()=>setFuel(num($('fuelr').value)));
+document.querySelector('.fuel').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.f)setFuel(S.fuel+num(b.dataset.f));if(b.dataset.fc!=null)setFuel(S.p.fmax*num(b.dataset.fc))});
+$('hrs').addEventListener('input',()=>{S.hrs=num($('hrs').value);calc()});
+document.querySelectorAll('[data-h]').forEach(b=>b.addEventListener('click',()=>{S.hrs=Math.max(0,Math.round((S.hrs+num(b.dataset.h))*10)/10);$('hrs').value=S.hrs;calc()}));
+
+function inEnv(cg,w,env){
+  let inside=false;
+  for(let i=0,j=env.length-1;i<env.length;j=i++){const xi=env[i][0],yi=env[i][1],xj=env[j][0],yj=env[j][1];
+    if(((yi>w)!==(yj>w))&&(cg<(xj-xi)*(w-yi)/(yj-yi)+xi))inside=!inside}
+  if(inside)return true;
+  for(let i=0,j=env.length-1;i<env.length;j=i++){const a=env[j],b=env[i],dx=b[0]-a[0],dy=b[1]-a[1];const t=((cg-a[0])*dx+(w-a[1])*dy)/(dx*dx+dy*dy||1);
+    if(t>=0&&t<=1&&Math.abs(a[0]+t*dx-cg)<0.005&&Math.abs(a[1]+t*dy-w)<0.5)return true}
+  return false;
+}
+
+let R=null;
+function calc(){
+  const p=S.p;save();
+  const rows=[{n:'Empty aircraft',w:p.ew,arm:p.earm}];
+  p.st.forEach((s,i)=>{if(S.w[i])rows.push({n:s.n+(S.who[i]&&S.who[i]!=='__custom'?' ('+S.who[i]+')':''),w:S.w[i],arm:s.arm})});
+  const fuelLb=S.fuel*p.flb;
+  rows.push({n:'Fuel '+S.fuel+' gal',w:fuelLb,arm:p.farm});
+  const ramp=rows.reduce((a,x)=>({w:a.w+x.w,m:a.m+x.w*x.arm}),{w:0,m:0});
+  const taxi=Math.min(p.taxi,fuelLb),burnLb=p.gph*S.hrs*p.flb,burn=Math.max(0,Math.min(burnLb,fuelLb-taxi));
+  const to={w:ramp.w-taxi,m:ramp.m-taxi*p.farm},ld={w:to.w-burn,m:to.m-burn*p.farm},zf={w:ramp.w-fuelLb,m:ramp.m-fuelLb*p.farm};
+  [ramp,to,ld,zf].forEach(x=>{x.cg=x.w?x.m/x.w:0;x.env=inEnv(x.cg,x.w,p.env)});
+  ramp.max=p.ramp;to.max=p.to;ld.max=p.ldg;zf.max=p.zfw||0;
+  const msgs=[];
+  [['Ramp',ramp],['Takeoff',to],['Landing',ld],['Zero fuel',zf]].forEach(a=>{const x=a[1];
+    if(x.max&&x.w>x.max)msgs.push(['bad',a[0]+' weight '+f0(x.w)+' lb is '+f0(x.w-x.max)+' lb over the '+f0(x.max)+' lb limit']);
+    if(a[0]!=='Ramp'&&!x.env)msgs.push(['bad',a[0]+' CG '+f2(x.cg)+' in is outside the envelope'])});
+  let bagT=0;p.st.forEach((s,i)=>{if(s.max&&S.w[i]>s.max)msgs.push(['bad',s.n+' is over its '+s.max+' lb limit']);if(s.k==='bag')bagT+=S.w[i]||0});
+  if(p.bag&&bagT>p.bag)msgs.push(['bad','Baggage total '+bagT+' lb is over the '+p.bag+' lb combined limit']);
+  if(S.fuel>p.fmax)msgs.push(['bad','Fuel exceeds usable capacity of '+p.fmax+' gal']);
+  if(burnLb>fuelLb-taxi)msgs.push(['bad','Planned flight needs '+(p.gph*S.hrs).toFixed(1)+' gal; you have '+Math.max(0,(fuelLb-taxi)/p.flb).toFixed(1)+' after taxi']);
+  else{const res=(fuelLb-taxi-burnLb)/p.flb/(p.gph||1);if(res<0.5)msgs.push(['warn','Only '+Math.round(res*60)+' min of fuel at landing (VFR day reserve is 30 min)']);else msgs.push(['ok',Math.round(res*60)+' min of fuel remaining at landing'])}
+  if(!S.w[0])msgs.push(['warn','No pilot weight entered']);
+  const bad=msgs.some(m=>m[0]==='bad');
+  if(!bad)msgs.unshift(['ok','All weights and CGs within limits']);
+  R={rows,ramp,to,ld,zf,taxi,burn,msgs,bad};
+  $('sum').innerHTML=[['Ramp',ramp],['Takeoff',to],['Landing',ld],['Zero fuel',zf]].map(a=>{const x=a[1],ow=x.max&&x.w>x.max,oc=a[0]!=='Ramp'&&!x.env,b=ow||oc;
+    return '<div class="tile'+(b?' bad':'')+'"><span>'+a[0]+'</span><b>'+f0(x.w)+' lb</b><i>CG '+f2(x.cg)+' in</i><em class="'+(b?'bad':'ok')+'">'+(ow?'Over weight':oc?'CG out':(x.max?f0(x.max-x.w)+' lb under max':'Within envelope'))+'</em></div>'}).join('');
+  $('useful').textContent=f0(Math.max(0,p.to-to.w))+' lb remaining';
+  $('useful').style.color=to.w>p.to?'var(--bad)':'';
+  p.st.forEach((s,i)=>{const r=$('row'+i);if(r)r.classList.toggle('over',!!(s.max&&S.w[i]>s.max))});
+  $('burnsub').textContent=(p.gph*S.hrs).toFixed(1)+' gal burn at '+p.gph+' gal/hr';
+  $('msgs').innerHTML=msgs.map(m=>'<li class="'+m[0]+'">'+esc(m[1])+'</li>').join('');
+  $('tbl').innerHTML='<tr><th>Item</th><th>Weight lb</th><th>Arm in</th><th>Moment</th></tr>'+
+    rows.map(r=>'<tr><td>'+esc(r.n)+'</td><td>'+r.w.toFixed(1)+'</td><td>'+r.arm.toFixed(1)+'</td><td>'+f0(r.w*r.arm)+'</td></tr>').join('')+
+    '<tr class="tot"><td>Ramp</td><td>'+ramp.w.toFixed(1)+'</td><td>'+f2(ramp.cg)+'</td><td>'+f0(ramp.m)+'</td></tr>'+
+    '<tr><td>Start/taxi fuel</td><td>−'+taxi.toFixed(1)+'</td><td>'+p.farm+'</td><td>−'+f0(taxi*p.farm)+'</td></tr>'+
+    '<tr class="tot"><td>Takeoff</td><td>'+to.w.toFixed(1)+'</td><td>'+f2(to.cg)+'</td><td>'+f0(to.m)+'</td></tr>'+
+    '<tr><td>Fuel burn '+S.hrs+' hr</td><td>−'+burn.toFixed(1)+'</td><td>'+p.farm+'</td><td>−'+f0(burn*p.farm)+'</td></tr>'+
+    '<tr class="tot"><td>Landing</td><td>'+ld.w.toFixed(1)+'</td><td>'+f2(ld.cg)+'</td><td>'+f0(ld.m)+'</td></tr>';
+  drawCabin();draw();
+}
+
+function drawCabin(){
+  const p=S.p;const seats=[],bags=[];p.st.forEach((s,i)=>(s.k==='seat'?seats:bags).push(i));
+  const lab=i=>{const w=S.w[i]||0,ov=p.st[i].max&&w>p.st[i].max;return '<text x="0" y="0" text-anchor="middle" font-size="13" fill="var(--mute)">'+esc(p.st[i].n)+'</text><text x="0" y="20" text-anchor="middle" font-size="18" font-weight="700" fill="'+(ov?'var(--bad)':w?'var(--ink)':'var(--mute)')+'">'+(w?f0(w):'—')+'</text>'};
+  const fpct=Math.max(0,Math.min(1,S.fuel/(p.fmax||1)));
+  let g='<defs><linearGradient id="fus" x1="0" x2="1"><stop offset="0" stop-color="var(--panel2)"/><stop offset=".5" stop-color="var(--btn)"/><stop offset="1" stop-color="var(--panel2)"/></linearGradient></defs>';
+  // wing with fuel tanks
+  g+='<rect x="8" y="70" width="304" height="46" rx="8" fill="var(--panel2)" stroke="var(--line)"/>';
+  [[20,1],[212,0]].forEach(t=>{g+='<rect x="'+t[0]+'" y="78" width="88" height="30" rx="5" fill="var(--bg)" stroke="var(--line)"/><rect x="'+t[0]+'" y="78" width="'+(88*fpct)+'" height="30" rx="5" fill="var(--sky)" opacity=".55"/>'});
+  g+='<text x="8" y="22" font-size="13" fill="var(--mute)">Fuel</text><text x="8" y="42" font-size="15" font-weight="700" fill="var(--ink)">'+S.fuel+' gal</text><text x="8" y="60" font-size="13" fill="var(--mute)">'+f0(S.fuel*p.flb)+' lb</text>';
+  // fuselage
+  g+='<path d="M160 6 C190 10 196 40 196 70 L196 210 C196 240 178 270 168 294 L152 294 C142 270 124 240 124 210 L124 70 C124 40 130 10 160 6Z" fill="url(#fus)" stroke="var(--line)" stroke-width="1.5"/>';
+  g+='<rect x="150" y="2" width="20" height="6" rx="3" fill="var(--mute)"/>';
+  const sx=seats.length>1?[142,178]:[160];
+  seats.forEach((i,k)=>{const x=sx[k%2];g+='<rect x="'+(x-15)+'" y="78" width="30" height="34" rx="6" fill="'+(S.w[i]?'var(--sky)':'var(--bg)')+'" opacity="'+(S.w[i]?0.85:1)+'" stroke="var(--line)"/>'});
+  seats.slice(0,2).forEach((i,k)=>{g+='<g transform="translate('+(k?266:54)+',146)">'+lab(i)+'</g><line x1="'+(k?230:90)+'" y1="138" x2="'+(k?186:134)+'" y2="110" stroke="var(--mute)" stroke-opacity=".5"/>'});
+  const bx=[[132,180,56,40],[142,236,36,30]];
+  bags.slice(0,2).forEach((i,k)=>{const r=bx[k];g+='<rect x="'+r[0]+'" y="'+r[1]+'" width="'+r[2]+'" height="'+r[3]+'" rx="5" fill="'+(S.w[i]?'var(--sky)':'var(--bg)')+'" opacity="'+(S.w[i]?0.6:1)+'" stroke="var(--line)"/><g transform="translate('+(k?266:54)+','+(r[1]+12)+')">'+lab(i)+'</g><line x1="'+(k?230:90)+'" y1="'+(r[1]+r[3]/2)+'" x2="'+(k?r[0]+r[2]:r[0])+'" y2="'+(r[1]+r[3]/2)+'" stroke="var(--mute)" stroke-opacity=".5"/>'});
+  $('cab').innerHTML=g;
+}
+
+const svg=$('chart');
+function draw(){
+  if(!R)return;const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+  const p=S.p,env=p.env,pts=[R.zf,R.ld,R.to];
+  const xs=env.map(e=>e[0]).concat(pts.map(q=>q.cg)),ys=env.map(e=>e[1]).concat(pts.map(q=>q.w),[p.ramp]);
+  const x0=Math.floor(Math.min.apply(null,xs)-0.5),x1=Math.ceil(Math.max.apply(null,xs)+0.5);
+  const y0=Math.floor((Math.min.apply(null,ys)-50)/100)*100,y1=Math.ceil((Math.max.apply(null,ys)+50)/100)*100;
+  const L=50,Rm=12,T=12,B=36,sx=v=>L+(v-x0)/(x1-x0)*(W-L-Rm),sy=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
+  let g='';const xstep=(x1-x0)>10?2:1;
+  for(let x=x0;x<=x1;x+=xstep)g+='<line x1="'+sx(x)+'" x2="'+sx(x)+'" y1="'+T+'" y2="'+(H-B)+'" stroke="var(--line)"/><text x="'+sx(x)+'" y="'+(H-B+16)+'" text-anchor="middle" font-size="12" fill="var(--mute)">'+x+'</text>';
+  const ystep=(y1-y0)>1000?200:100;
+  for(let y=y0;y<=y1;y+=ystep)g+='<line x1="'+L+'" x2="'+(W-Rm)+'" y1="'+sy(y)+'" y2="'+sy(y)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(sy(y)+4)+'" text-anchor="end" font-size="12" fill="var(--mute)">'+y+'</text>';
+  g+='<text x="'+((L+W-Rm)/2)+'" y="'+(H-4)+'" text-anchor="middle" font-size="12" fill="var(--mute)">CG inches aft of datum</text>';
+  g+='<polygon points="'+env.map(e=>sx(e[0])+','+sy(e[1])).join(' ')+'" fill="var(--env)" fill-opacity=".8" stroke="var(--sky)" stroke-width="2"/>';
+  g+='<polyline points="'+pts.map(q=>sx(q.cg)+','+sy(q.w)).join(' ')+'" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 4"/>';
+  [['Z',R.zf],['L',R.ld],['T',R.to]].forEach(a=>{const q=a[1],c=q.env&&(!q.max||q.w<=q.max)?'var(--ok)':'var(--bad)';
+    g+='<circle cx="'+sx(q.cg)+'" cy="'+sy(q.w)+'" r="'+(a[0]==='T'?9:7)+'" fill="'+c+'" stroke="var(--panel)" stroke-width="2"/><text x="'+(sx(q.cg)+13)+'" y="'+(sy(q.w)+5)+'" font-size="14" font-weight="700" fill="var(--ink)">'+a[0]+'</text>'});
+  svg.innerHTML=g;
+}
+const ro=new ResizeObserver(draw);ro.observe($('fig'));
+
+// scenarios
+function buildScen(){
+  $('scen').innerHTML='<option value="">Scenarios…</option>'+S.scen.map((s,i)=>'<option value="'+i+'">'+esc(s.n)+'</option>').join('')+(S.scen.length?'<option value="del">Delete a scenario…</option>':'');
+}
+$('scen').addEventListener('change',()=>{const v=$('scen').value;$('scen').value='';if(v==='')return;
+  if(v==='del'){openDlg('Delete scenario (type its name)',false,n=>{const k=S.scen.map(s=>s.n).indexOf(n);if(k<0){toast('No scenario named '+n);return}S.scen.splice(k,1);save();buildScen();toast('Deleted')});return}
+  const s=S.scen[+v];S.w=s.w.slice();S.who=s.who.slice();S.fuel=s.fuel;S.hrs=s.hrs;buildStations();calc();toast('Loaded '+s.n)});
+$('savescen').addEventListener('click',()=>openDlg('Save scenario',false,n=>{const k=S.scen.map(s=>s.n).indexOf(n),o={n,w:S.w.slice(),who:S.who.slice(),fuel:S.fuel,hrs:S.hrs};if(k>=0)S.scen[k]=o;else S.scen.push(o);save();buildScen();toast('Saved '+n)}));
+$('clear').addEventListener('click',()=>{S.w=S.w.map(()=>0);S.who=S.who.map(()=>'');buildStations();calc()});
+
+// dialog
+let dlgCb=null;
+function openDlg(t,withW,cb,n,w){$('dlgt').textContent=t;$('dlgn').value=n||'';$('dlgw').value=w||'';$('dlgw').style.display=withW?'':'none';dlgCb=cb;$('dlg').classList.add('on');setTimeout(()=>$('dlgn').focus(),50)}
+$('dlgx').addEventListener('click',()=>$('dlg').classList.remove('on'));
+$('dlgok').addEventListener('click',()=>{const n=$('dlgn').value.trim();if(!n){toast('Enter a name');return}$('dlg').classList.remove('on');if(dlgCb)dlgCb(n,num($('dlgw').value))});
+
+// people
+function buildPeople(){
+  $('ppl').innerHTML=S.people.length?S.people.map((q,i)=>'<div><span>'+esc(q.n)+'</span><b>'+q.w+' lb</b><button data-pe="'+i+'">Edit</button><button data-pd="'+i+'">Remove</button></div>').join(''):'<p class="note" style="padding:8px 0">No people saved yet.</p>';
+}
+$('ppl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.pd!=null){S.people.splice(+b.dataset.pd,1);save();buildPeople();buildStations();calc()}
+  if(b.dataset.pe!=null){const i=+b.dataset.pe,q=S.people[i];openDlg('Edit person',true,(n,w)=>{const old=q.n;S.people[i]={n,w};S.who=S.who.map((x,k)=>{if(x===old){S.w[k]=w;return n}return x});save();buildPeople();buildStations();calc()},q.n,q.w)}});
+$('addp').addEventListener('click',()=>openDlg('Add person',true,(n,w)=>{S.people.push({n,w});save();buildPeople();buildStations();calc()}));
+
+// profile
+const PF=['ew','earm','ramp','to','ldg','zfw','bag','farm','fmax','flb','gph','taxi'];
+function fillProfile(){const p=S.p;$('pnote').textContent=(p.src?'Values from '+p.src+'. ':'')+'Verify with the POH; update after any new W&B record.';$('p_tail').value=p.tail;PF.forEach(k=>$('p_'+k).value=p[k]);
+  $('p_st').value=p.st.map(s=>s.n+', '+s.arm+', '+s.max+', '+s.k).join('\n');$('p_env').value=p.env.map(e=>e[0]+', '+e[1]).join('\n')}
+$('savep').addEventListener('click',()=>{
+  const st=$('p_st').value.split('\n').map(l=>l.split(',')).filter(a=>a.length>=2&&a[0].trim()).map(a=>({n:a[0].trim(),arm:num(a[1]),max:num(a[2]),k:/bag/i.test(a[3]||'')?'bag':'seat'}));
+  const env=$('p_env').value.split('\n').map(l=>l.split(',')).filter(a=>a.length>=2).map(a=>[num(a[0]),num(a[1])]).filter(e=>e[0]&&e[1]);
+  if(!st.length||env.length<3){toast('Need 1 station and 3 envelope points');return}
+  const p={tail:$('p_tail').value.trim()||'My airplane',st,env};PF.forEach(k=>p[k]=num($('p_'+k).value));
+  p.id=S.p.id;p.src=S.p.src;S.planes[S.ci]=p;S.p=p;save();buildPlanes();buildStations();calc();toast('Profile saved')});
+$('newp').addEventListener('click',()=>{const t=$('p_tail').value.trim();if(!t){toast('Enter a name first');return}
+  const p=clone(S.p);p.tail=t;p.id=t.split(' ')[0];p.src='Entered by you';PF.forEach(k=>p[k]=num($('p_'+k).value));
+  S.planes.push(p);S.ci=S.planes.length-1;S.p=p;save();buildPlanes();fillProfile();buildStations();calc();toast('Added '+p.id)});
+$('delp').addEventListener('click',()=>{if(S.planes.length<2)return;const b=$('delp');if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='Tap again to delete';setTimeout(()=>{b.dataset.arm='';b.textContent='Delete this aircraft'},3000);return}
+  const id=S.p.id;S.planes.splice(S.ci,1);S.ci=0;S.p=S.planes[0];b.dataset.arm='';b.textContent='Delete this aircraft';save();buildPlanes();fillProfile();buildStations();calc();toast('Deleted '+id)});
+$('resetp').addEventListener('click',()=>{const d=DEF[S.p.id];if(!d){toast('No sheet stored for this aircraft');return}S.p=clone(d);S.planes[S.ci]=S.p;fillProfile();save();buildPlanes();buildStations();calc();toast(d.id+' sheet values restored')});
+
+// density altitude
+function da(){const e=$('elev').value,a=num($('alt').value),o=$('oat').value;S.da={elev:e,alt:$('alt').value,oat:o};save();
+  if(e===''||o===''||!a){$('pa').textContent='—';$('dalt').textContent='—';return}
+  const pa=num(e)+(29.92-a)*1000,isa=15-2*pa/1000,d=pa+120*(num(o)-isa);$('pa').textContent=f0(pa)+' ft';$('dalt').textContent=f0(d)+' ft'}
+['elev','alt','oat'].forEach(id=>{$(id).value=S.da[id]==null?'':S.da[id];$(id).addEventListener('input',da)});
+
+buildPlanes();buildStations();buildPeople();fillProfile();calc();da();
+})();
+</script>
+</body>
+</html>

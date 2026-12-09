@@ -1,0 +1,8 @@
+{
+  "name": "windrose-efb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lightweight electronic flight bag web app with live aviation data",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "leaflet": "1.9.4" }
+}

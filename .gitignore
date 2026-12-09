@@ -1,0 +1,4 @@
+node_modules/
+# downloaded databases and the locally generated HTTPS key/certificate
+data/
+.DS_Store

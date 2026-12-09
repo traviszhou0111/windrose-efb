@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windrose EFB</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Windrose">
+<meta name="theme-color" content="#0e1621">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <main id="views">
+    <!-- MAP -->
+    <section class="view active" id="view-map">
+      <div id="map"></div>
+      <div class="map-top">
+        <div class="searchwrap">
+          <input id="map-search" type="search" placeholder="Search airport or navaid" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
+          <div id="map-results" class="results hidden"></div>
+        </div>
+        <button class="btn" id="btn-layers">Layers</button>
+        <button class="btn" id="btn-locate" title="Show my position">GPS</button>
+      </div>
+      <div id="layers-panel" class="panel hidden">
+        <h3>Base map</h3>
+        <div id="base-list" class="choices"></div>
+        <h3>Live overlays</h3>
+        <div id="overlay-list" class="choices"></div>
+      </div>
+      <div id="map-status"></div>
+      <div id="route-chip" class="hidden"></div>
+      <div id="instruments" class="hidden">
+        <div><span>GS</span><b id="in-gs">--</b></div>
+        <div><span>TRK</span><b id="in-trk">--</b></div>
+        <div><span>GPS ALT</span><b id="in-alt">--</b></div>
+        <div><span>ACCURACY</span><b id="in-acc">--</b></div>
+        <div class="wide"><span>POSITION</span><b id="in-pos">--</b></div>
+      </div>
+    </section>
+
+    <!-- AIRPORTS -->
+    <section class="view" id="view-airports">
+      <div class="split">
+        <aside class="side">
+          <input id="apt-search" type="search" placeholder="Airport ID, name or city" autocomplete="off" autocorrect="off" spellcheck="false">
+          <div id="apt-list" class="list"></div>
+        </aside>
+        <div class="detail" id="apt-detail"><div class="empty">Search for an airport to see live weather, runways, frequencies and procedures.</div></div>
+      </div>
+    </section>
+
+    <!-- FLIGHTS -->
+    <section class="view" id="view-flights">
+      <div class="split">
+        <aside class="side">
+          <div class="side-head">Saved flights</div>
+          <div id="flt-list" class="list"></div>
+        </aside>
+        <div class="detail">
+          <h2>Flight plan</h2>
+          <div class="form">
+            <label class="full">Route <input id="fp-route" placeholder="KPAO SJC PORTE KMRY" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"></label>
+            <label>Altitude (ft) <input id="fp-alt" type="number" inputmode="numeric" value="5500"></label>
+            <label>TAS (kt) <input id="fp-tas" type="number" inputmode="numeric" value="120"></label>
+            <label>Burn (gal/hr) <input id="fp-gph" type="number" inputmode="decimal" value="9"></label>
+            <label>Fuel on board (gal) <input id="fp-fob" type="number" inputmode="decimal" value="48"></label>
+            <label>Departure (UTC) <input id="fp-etd" type="datetime-local"></label>
+          </div>
+          <div class="row">
+            <button class="btn primary" id="fp-go">Compute navlog</button>
+            <button class="btn" id="fp-map">Show on map</button>
+            <button class="btn" id="fp-save">Save</button>
+            <button class="btn" id="fp-log">Add to logbook</button>
+          </div>
+          <div class="hint">Waypoints: airports (KSFO), navaids (SJC), 5-letter fixes (PORTE) or coordinates (37.5/-122.3).</div>
+          <div id="fp-out"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- IMAGERY -->
+    <section class="view" id="view-imagery">
+      <div class="split">
+        <aside class="side"><div class="side-head">Weather imagery</div><div id="img-list" class="list"></div></aside>
+        <div class="detail" id="img-detail"><div class="empty">Pick a product. Images load live from NOAA's Aviation Weather Center.</div></div>
+      </div>
+    </section>
+
+    <!-- LOGBOOK -->
+    <section class="view" id="view-logbook">
+      <div class="page">
+        <h2>Logbook</h2>
+        <div id="log-totals" class="stats"></div>
+        <div class="form">
+          <label>Date <input id="lg-date" type="date"></label>
+          <label>Aircraft <input id="lg-ac" placeholder="N12345" autocapitalize="characters"></label>
+          <label>From <input id="lg-from" placeholder="KPAO" autocapitalize="characters"></label>
+          <label>To <input id="lg-to" placeholder="KMRY" autocapitalize="characters"></label>
+          <label>Total time (hr) <input id="lg-time" type="number" inputmode="decimal" step="0.1"></label>
+          <label>Landings <input id="lg-ldg" type="number" inputmode="numeric" value="1"></label>
+          <label>Night (hr) <input id="lg-night" type="number" inputmode="decimal" step="0.1" value="0"></label>
+          <label>Instrument (hr) <input id="lg-inst" type="number" inputmode="decimal" step="0.1" value="0"></label>
+          <label class="full">Remarks <input id="lg-rem"></label>
+        </div>
+        <div class="row"><button class="btn primary" id="lg-add">Add entry</button><button class="btn" id="lg-export">Export CSV</button></div>
+        <div id="log-table"></div>
+      </div>
+    </section>
+
+    <!-- WEIGHT & BALANCE -->
+    <section class="view" id="view-wb">
+      <iframe id="wb-frame" title="Weight and Balance"></iframe>
+    </section>
+
+    <!-- SCRATCHPAD -->
+    <section class="view" id="view-pad">
+      <div class="pad-bar">
+        <button class="btn pen active" data-color="#ffffff">White</button>
+        <button class="btn pen" data-color="#ffd23f">Yellow</button>
+        <button class="btn pen" data-color="#5cc8ff">Blue</button>
+        <button class="btn pen" data-color="erase">Eraser</button>
+        <span class="grow"></span>
+        <button class="btn" id="pad-tpl">ATIS / CRAFT template</button>
+        <button class="btn danger" id="pad-clear">Clear</button>
+      </div>
+      <canvas id="pad"></canvas>
+    </section>
+  </main>
+
+  <nav id="tabs">
+    <button data-view="map" class="active">Map</button>
+    <button data-view="airports">Airports</button>
+    <button data-view="flights">Flights</button>
+    <button data-view="imagery">Imagery</button>
+    <button data-view="logbook">Logbook</button>
+    <button data-view="wb">W&amp;B</button>
+    <button data-view="pad">ScratchPad</button>
+  </nav>
+</div>
+<div id="toast" class="hidden"></div>
+<div id="disclaimer" class="hidden">
+  <div class="box">
+    <h2>Windrose EFB</h2>
+    <p>This app shows live data from public sources for planning and situational awareness. It is not certified, may be delayed, incomplete or wrong, and does not include NOTAMs. Do not use it as your sole source for navigation or for an official preflight briefing.</p>
+    <button class="btn primary" id="disc-ok">I understand</button>
+  </div>
+</div>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="js/core.js"></script>
+<script src="js/map.js"></script>
+<script src="js/airports.js"></script>
+<script src="js/flights.js"></script>
+<script src="js/tools.js"></script>
+</body>
+</html>
