@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stratux Traffic</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Traffic">
+<style>
+/* Self-contained: no internet, no external files. Works when the iPad is on the Stratux Wi-Fi. */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: #05090d; color: #e8f1f8; font: 15px/1.3 -apple-system, "Helvetica Neue", Arial, sans-serif; overflow: hidden; }
+#wrap { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#bar { display: flex; flex: none; background: #0e1621; border-bottom: 1px solid #24374b; }
+#bar div { flex: 1; padding: 6px 10px; border-right: 1px solid #1c2c3d; min-width: 0; }
+#bar span { display: block; font-size: 10px; color: #8aa0b5; letter-spacing: .06em; }
+#bar b { font-size: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ok { color: #5fd38d; } .bad { color: #ff8a80; } .warn { color: #ffc94d; }
+#scope { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; }
+#ctl { position: absolute; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
+#ctl button { width: 56px; height: 52px; margin-top: 8px; border-radius: 10px; border: 1px solid #2c4660; background: rgba(24,40,58,.92); color: #e8f1f8; font-size: 15px; font-weight: 700; }
+#ctl button:active { background: #24374b; }
+#msg { position: absolute; left: 12px; right: 80px; bottom: calc(12px + env(safe-area-inset-bottom)); font-size: 13px; color: #c5d3e0; pointer-events: none; }
+#msg div { background: rgba(14,22,33,.9); border-radius: 8px; padding: 6px 10px; margin-top: 6px; display: inline-block; max-width: 100%; }
+#setup { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(5,9,14,.92); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 5; }
+#setup.on { display: flex; }
+#setup .box { background: #131e2b; border: 1px solid #2c4660; border-radius: 12px; padding: 18px; max-width: 440px; width: 100%; }
+#setup input { width: 100%; height: 44px; font-size: 16px; border-radius: 8px; border: 1px solid #2c4660; background: #0b121b; color: #e8f1f8; padding: 0 10px; margin: 8px 0; }
+#setup button { height: 44px; padding: 0 16px; border-radius: 8px; border: 0; background: #1f7fd1; color: #fff; font-size: 15px; font-weight: 700; margin-right: 8px; }
+#setup button.alt { background: #24374b; }
+#setup p { color: #c5d3e0; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="bar">
+    <div><span>STRATUX</span><b id="s-conn" class="bad">Off</b></div>
+    <div><span>GPS</span><b id="s-gps" class="bad">No fix</b></div>
+    <div><span>GS</span><b id="s-gs">--</b></div>
+    <div><span>TRK</span><b id="s-trk">--</b></div>
+    <div><span>ALT</span><b id="s-alt">--</b></div>
+    <div><span>TRAFFIC</span><b id="s-n">0</b></div>
+  </div>
+  <canvas id="scope"></canvas>
+</div>
+<div id="msg"></div>
+<div id="ctl">
+  <button id="b-mode">TRK</button>
+  <button id="b-apt">APT</button>
+  <button id="b-in">+</button>
+  <button id="b-out">&minus;</button>
+  <button id="b-set">SET</button>
+</div>
+<div id="setup"><div class="box">
+  <h2 style="margin:0 0 6px">Stratux connection</h2>
+  <p id="setup-note">Join the Stratux Wi-Fi network on this iPad, then connect. The usual address is 192.168.10.1.</p>
+  <input id="host" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+  <button id="b-conn">Connect</button><button id="b-demo" class="alt">Demo traffic</button><button id="b-close" class="alt">Close</button>
+  <p style="font-size:12.5px;color:#8aa0b5">Advisory only. Not all aircraft are shown, positions are delayed, and this is not a collision-avoidance system. Keep looking outside.</p>
+</div></div>
+<script>
+(function () {
+  'use strict';
+  var AIRPORTS = /*AIRPORTS*/[]; // [id, lat, lon] rows baked in so the scope works with no internet
+  var $ = function (id) { return document.getElementById(id); };
+  var D2R = Math.PI / 180, RANGES = [2, 5, 10, 20, 40, 80];
+  var ls = function (k, v) { try { if (v === undefined) return localStorage.getItem('stx.' + k); localStorage.setItem('stx.' + k, v); } catch (e) { return null; } };
+  var onStratux = /^192\.168\.10\.|^stratux/i.test(location.hostname);
+  var host = ls('host') || (onStratux ? location.host : '192.168.10.1');
+  var range = +(ls('range') || 10), trackUp = ls('mode') !== 'N', showApt = ls('apt') !== '0';
+  var own = null, ownAt = 0, targets = {}, wsT = null, wsS = null, connected = false, demo = false, demoTimer = null, retry = null;
+
+  // ---------- data in ----------
+  function onSituation(s) {
+    var fix = s.GPSFixQuality > 0 && (s.GPSLatitude || s.GPSLongitude);
+    var baro = s.BaroPressureAltitude;
+    own = {
+      fix: !!fix, lat: s.GPSLatitude, lon: s.GPSLongitude,
+      alt: (baro != null && baro < 90000 && baro !== 0) ? baro : s.GPSAltitudeMSL, gpsAlt: s.GPSAltitudeMSL,
+      trk: s.GPSTrueCourse || 0, gs: s.GPSGroundSpeed || 0
+    };
+    ownAt = Date.now();
+  }
+  function onTraffic(t) {
+    if (t.Icao_addr == null) return;
+    var id = String(t.Icao_addr);
+    var hex = ('000000' + Number(t.Icao_addr).toString(16).toUpperCase()).slice(-6);
+    targets[id] = {
+      name: String(t.Tail || t.Reg || hex).trim() || hex, lat: t.Lat, lon: t.Lng, pos: !!t.Position_valid && (t.Lat || t.Lng),
+      alt: t.Alt, trk: t.Track, gs: t.Speed_valid ? t.Speed : null, vs: t.Vvel || 0, ground: !!t.OnGround,
+      dist: t.BearingDist_valid ? null : (t.DistanceEstimated ? t.DistanceEstimated / 1852 : null), at: Date.now()
+    };
+  }
+  function open(path, fn) {
+    var ws;
+    try { ws = new WebSocket('ws://' + host + '/' + path); } catch (e) { return null; }
+    ws.onmessage = function (ev) { try { fn(JSON.parse(ev.data)); } catch (e) {} };
+    ws.onopen = function () { connected = true; };
+    ws.onclose = ws.onerror = function () {
+      if (demo) return; connected = false;
+      clearTimeout(retry); retry = setTimeout(connect, 3000);
+    };
+    return ws;
+  }
+  function closeAll() {
+    clearTimeout(retry);
+    [wsT, wsS].forEach(function (w) { if (w) { w.onclose = w.onerror = null; try { w.close(); } catch (e) {} } });
+    wsT = wsS = null; connected = false;
+  }
+  function connect() {
+    closeAll(); if (demo) return;
+    if (location.protocol === 'https:') return; // browsers refuse ws:// from an https page
+    wsS = open('situation', onSituation); wsT = open('traffic', onTraffic);
+  }
+  function startDemo() {
+    demo = true; closeAll(); targets = {}; connected = true;
+    var t0 = Date.now(), base = { lat: 37.46, lon: -122.11 };
+    var fake = [[1, 'N512AB', 3.5, 40, 4500, 220, 105, -300], [2, 'SKW3991', 8, 300, 7000, 120, 230, 800], [3, 'N77XY', 1.2, 170, 3700, 350, 95, 0], [4, 'UAL2210', 16, 95, 11000, 280, 320, -1500], [5, 'N901CP', 6, 250, 2500, 60, 110, 0]];
+    clearInterval(demoTimer);
+    demoTimer = setInterval(function () {
+      var s = (Date.now() - t0) / 1000;
+      onSituation({ GPSFixQuality: 1, GPSLatitude: base.lat + s * 0.0004, GPSLongitude: base.lon + s * 0.0003, GPSAltitudeMSL: 3500, BaroPressureAltitude: 3500, GPSTrueCourse: 31, GPSGroundSpeed: 110 });
+      fake.forEach(function (f) {
+        var d = f[2] - s * f[6] / 3600 * 0.6, b = f[3] * D2R;
+        onTraffic({ Icao_addr: 0xA00000 + f[0], Tail: f[1], Position_valid: true, Lat: own.lat + Math.cos(b) * d / 60, Lng: own.lon + Math.sin(b) * d / 60 / Math.cos(own.lat * D2R), Alt: f[4] + s * f[7] / 60, Track: f[5], Speed: f[6], Speed_valid: true, Vvel: f[7] });
+      });
+      onTraffic({ Icao_addr: 0xA0FFFF, Tail: 'N4MODE', Position_valid: false, Alt: 3900, DistanceEstimated: 5200 });
+    }, 1000);
+  }
+
+  // ---------- drawing ----------
+  var cv = $('scope'), g = cv.getContext('2d'), W = 0, H = 0;
+  function size() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function rel(lat, lon) { // nm east/north of own-ship
+    return { x: (lon - own.lon) * Math.cos(own.lat * D2R) * 60, y: (lat - own.lat) * 60 };
+  }
+  function arrow(x, y, rot, s, fill, stroke) {
+    g.save(); g.translate(x, y); g.rotate(rot); g.beginPath();
+    g.moveTo(0, -s); g.lineTo(s * 0.7, s); g.lineTo(0, s * 0.55); g.lineTo(-s * 0.7, s); g.closePath();
+    g.fillStyle = fill; g.fill(); g.strokeStyle = stroke; g.lineWidth = 1.5; g.stroke(); g.restore();
+  }
+  function draw() {
+    var now = Date.now(), id, t;
+    for (id in targets) if (now - targets[id].at > 60000) delete targets[id];
+    var live = own && own.fix && now - ownAt < 10000;
+    g.clearRect(0, 0, W, H);
+    var cx = W / 2, cy = H * (trackUp ? 0.62 : 0.5), R = Math.min(W / 2 - 14, (trackUp ? cy : H / 2) - 26), ppn = R / range;
+    var rot = (trackUp && live ? -own.trk : 0) * D2R;
+    var P = function (p) { var c = Math.cos(rot), s = Math.sin(rot); return { x: cx + (p.x * c - p.y * s) * ppn, y: cy - (p.x * s + p.y * c) * ppn }; };
+    // rings and compass ticks
+    g.font = '12px -apple-system, Helvetica, Arial'; g.textAlign = 'center';
+    [1, 0.5].forEach(function (f) {
+      g.beginPath(); g.arc(cx, cy, R * f, 0, Math.PI * 2); g.strokeStyle = '#1f3345'; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = '#6f8598'; g.fillText((range * f) + ' nm', cx + R * f * 0.707 + 4, cy + R * f * 0.707 + 14);
+    });
+    ['N', 'E', 'S', 'W'].forEach(function (l, i) {
+      var a = i * 90 * D2R + rot; g.fillStyle = l === 'N' ? '#4fb3ff' : '#6f8598'; g.font = 'bold 14px -apple-system, Helvetica, Arial';
+      g.fillText(l, cx + Math.sin(a) * (R + 12), cy - Math.cos(a) * (R + 12) + 5);
+    });
+    var n = 0, noPos = [], alerts = 0;
+    if (live) {
+      if (showApt) {
+        g.font = '11px -apple-system, Helvetica, Arial';
+        var dLat = range / 60 * 1.1, dLon = dLat / Math.cos(own.lat * D2R), shown = 0;
+        for (var i = 0; i < AIRPORTS.length && shown < 60; i++) {
+          var a = AIRPORTS[i];
+          if (Math.abs(a[1] - own.lat) > dLat || Math.abs(a[2] - own.lon) > dLon) continue;
+          var r = rel(a[1], a[2]); if (r.x * r.x + r.y * r.y > range * range) continue;
+          var p = P(r); shown++;
+          g.beginPath(); g.arc(p.x, p.y, 4, 0, Math.PI * 2); g.strokeStyle = '#4a7fa8'; g.lineWidth = 1.5; g.stroke();
+          g.fillStyle = '#5f86a6'; g.fillText(a[0], p.x, p.y - 8);
+        }
+      }
+      for (id in targets) {
+        t = targets[id]; n++;
+        var dAlt = (t.alt != null && own.alt != null) ? t.alt - own.alt : null;
+        if (!t.pos) { noPos.push(t.name + (dAlt != null ? ' ' + (dAlt >= 0 ? '+' : '') + Math.round(dAlt / 100) * 100 + ' ft' : '') + (t.dist ? ' ~' + t.dist.toFixed(1) + ' nm' : '')); continue; }
+        var q = rel(t.lat, t.lon), d = Math.sqrt(q.x * q.x + q.y * q.y);
+        if (d > range * 1.02) continue;
+        var pt = P(q), stale = now - t.at > 15000;
+        var close = !t.ground && d < 2 && dAlt != null && Math.abs(dAlt) < 1000, near = !t.ground && d < 5 && dAlt != null && Math.abs(dAlt) < 1500;
+        if (close) alerts++;
+        var col = t.ground ? '#7c8b99' : close ? '#ff5c5c' : near ? '#ffc94d' : '#5cffb0';
+        g.globalAlpha = stale ? 0.4 : 1;
+        if (close) { g.beginPath(); g.arc(pt.x, pt.y, 18, 0, Math.PI * 2); g.strokeStyle = '#ff5c5c'; g.lineWidth = 2; g.stroke(); }
+        arrow(pt.x, pt.y, ((t.trk || 0)) * D2R + rot, 9, col, '#04140c');
+        g.textAlign = 'left'; g.fillStyle = col; g.font = 'bold 13px -apple-system, Helvetica, Arial';
+        var lab = dAlt != null ? (dAlt >= 0 ? '+' : '−') + ('0' + Math.abs(Math.round(dAlt / 100))).slice(-2 - (Math.abs(dAlt) >= 9950 ? 1 : 0)) + (t.vs > 300 ? '↑' : t.vs < -300 ? '↓' : '') : '';
+        g.fillText(lab, pt.x + 13, pt.y - 2);
+        g.font = '12px -apple-system, Helvetica, Arial'; g.fillStyle = '#c5d3e0';
+        g.fillText(t.name + (t.gs != null ? ' ' + Math.round(t.gs) + 'kt' : ''), pt.x + 13, pt.y + 12);
+        g.globalAlpha = 1; g.textAlign = 'center';
+      }
+    } else { for (id in targets) n++; }
+    arrow(cx, cy, live && !trackUp ? own.trk * D2R : 0, 13, live ? '#4fb3ff' : '#55677a', '#fff');
+    if (!live) { g.fillStyle = '#8aa0b5'; g.font = '15px -apple-system, Helvetica, Arial'; g.fillText(connected ? 'Waiting for a GPS fix from the Stratux…' : 'Not connected to the Stratux', cx, cy + 44); }
+    // status bar
+    var set = function (el, txt, cls) { el.textContent = txt; el.className = cls || ''; };
+    set($('s-conn'), demo ? 'Demo' : connected ? 'On' : 'Off', demo ? 'warn' : connected ? 'ok' : 'bad');
+    set($('s-gps'), live ? 'Fix' : 'No fix', live ? 'ok' : 'bad');
+    set($('s-gs'), live ? Math.round(own.gs) + ' kt' : '--');
+    set($('s-trk'), live && own.gs > 3 ? ('00' + (Math.round(own.trk) % 360 || 360)).slice(-3) + '°' : '--');
+    set($('s-alt'), live && own.alt != null ? Math.round(own.alt / 10) * 10 + ' ft' : '--');
+    set($('s-n'), String(n), alerts ? 'bad' : '');
+    var m = [];
+    if (location.protocol === 'https:' && !demo) m.push('This page was opened over https, and browsers will not let an https page talk to the Stratux. Open the copy stored on the Stratux instead.');
+    if (noPos.length) m.push('No position (older transponders): ' + noPos.slice(0, 4).join(', '));
+    $('msg').innerHTML = m.map(function (x) { return '<div>' + x.replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }) + '</div>'; }).join('<br>');
+  }
+
+  // ---------- controls ----------
+  function labels() { $('b-mode').textContent = trackUp ? 'TRK' : 'N UP'; $('b-apt').style.opacity = showApt ? 1 : 0.45; }
+  $('b-mode').onclick = function () { trackUp = !trackUp; ls('mode', trackUp ? 'T' : 'N'); labels(); draw(); };
+  $('b-apt').onclick = function () { showApt = !showApt; ls('apt', showApt ? '1' : '0'); labels(); draw(); };
+  function zoom(d) { var i = RANGES.indexOf(range); if (i < 0) i = 2; i = Math.max(0, Math.min(RANGES.length - 1, i + d)); range = RANGES[i]; ls('range', range); draw(); }
+  $('b-in').onclick = function () { zoom(-1); }; $('b-out').onclick = function () { zoom(1); };
+  $('b-set').onclick = function () { $('host').value = host; $('setup').classList.add('on'); };
+  $('b-close').onclick = function () { $('setup').classList.remove('on'); };
+  $('b-conn').onclick = function () {
+    host = $('host').value.trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '') || '192.168.10.1'; ls('host', host);
+    demo = false; clearInterval(demoTimer); targets = {}; own = null; $('setup').classList.remove('on'); connect();
+  };
+  $('b-demo').onclick = function () { $('setup').classList.remove('on'); startDemo(); };
+  window.addEventListener('resize', function () { size(); draw(); });
+  window._stx = { onTraffic: onTraffic, onSituation: onSituation, targets: function () { return targets; } }; // for testing
+  size(); labels(); setInterval(draw, 1000);
+  if (/[?&]demo/.test(location.search)) startDemo(); else connect();
+  draw();
+})();
+</script>
+</body>
+</html>
