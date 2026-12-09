@@ -425,7 +425,10 @@ const api = {
     if (isNaN(lat) || isNaN(lon)) throw httpErr(400, 'lat/lon required');
     const key = lat.toFixed(1) + ',' + lon.toFixed(1) + ',' + Math.round(r / 10);
     return cached('traffic:' + key, 6e3, async () => {
-      const d = await get('https://api.adsb.lol/v2/point/' + lat.toFixed(3) + '/' + lon.toFixed(3) + '/' + Math.round(r), { timeout: 12000 });
+      // Two community ADS-B networks with the same data format; the second covers the first being rate-limited.
+      const ll = [lat.toFixed(3), lon.toFixed(3), Math.round(r)];
+      const d = await get('https://api.adsb.lol/v2/point/' + ll.join('/'), { timeout: 10000 })
+        .catch(() => get('https://opendata.adsb.fi/api/v3/lat/' + ll[0] + '/lon/' + ll[1] + '/dist/' + ll[2], { timeout: 10000 }));
       const c = { lat, lon };
       return (d.ac || []).filter(a => a.lat != null && a.lon != null).map(a => ({ hex: a.hex, cs: (a.flight || '').trim(), reg: a.r || '', type: a.t || '', alt: a.alt_baro, gs: a.gs, trk: a.track, vs: a.baro_rate, lat: a.lat, lon: a.lon }))
         .sort((a, b) => distNm(c, a) - distNm(c, b)).slice(0, 120);
