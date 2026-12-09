@@ -5,5 +5,5 @@ services:
     runtime: node
     plan: free
     buildCommand: npm install
-    startCommand: node server.js
+    startCommand: node --max-old-space-size=320 server.js
     healthCheckPath: /api/status

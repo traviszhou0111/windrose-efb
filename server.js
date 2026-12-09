@@ -47,8 +47,9 @@ function cached(key, ttlMs, fn) {
   return e.pending;
 }
 
-function parseCSV(text) {
+function parseCSV(text, onRow) {
   const rows = []; let row = [], f = '', q = false;
+  const emit = r => { if (onRow) onRow(r); else rows.push(r); };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) {
@@ -56,10 +57,10 @@ function parseCSV(text) {
       else f += c;
     } else if (c === '"') q = true;
     else if (c === ',') { row.push(f); f = ''; }
-    else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+    else if (c === '\n') { row.push(f); emit(row); row = []; f = ''; }
     else if (c !== '\r') f += c;
   }
-  if (f || row.length) { row.push(f); rows.push(row); }
+  if (f || row.length) { row.push(f); emit(row); }
   return rows;
 }
 const num = v => (v === '' || v == null || isNaN(Number(v))) ? null : Number(v);
@@ -88,7 +89,7 @@ function interp(a, b, f) { // great-circle intermediate point
 
 // ---------- static aeronautical database (OurAirports, refreshed weekly) ----------
 const db = { airports: [], byId: new Map(), runways: new Map(), freqs: new Map(), navaids: [], navById: new Map(), ready: false };
-async function csvFile(name) {
+async function csvFile(name, each) {
   const file = path.join(DATA, name + '.csv');
   let fresh = false;
   try { fresh = Date.now() - fs.statSync(file).mtimeMs < 7 * 864e5; } catch (e) {}
@@ -98,54 +99,56 @@ async function csvFile(name) {
       fs.writeFileSync(file, txt);
     } catch (e) { if (!fs.existsSync(file)) throw e; }
   }
-  const rows = parseCSV(fs.readFileSync(file, 'utf8'));
-  const head = rows.shift(); const ix = {}; head.forEach((h, i) => ix[h] = i);
-  return { rows, ix };
+  let ix = null;
+  parseCSV(fs.readFileSync(file, 'utf8'), row => {
+    if (!ix) { ix = {}; row.forEach((h, i) => ix[h] = i); return; }
+    each(row, ix);
+  });
 }
 const TYPE_RANK = { large_airport: 0, medium_airport: 1, small_airport: 2, seaplane_base: 3, heliport: 4, balloonport: 5 };
 async function loadDb() {
-  const [a, r, f, n] = await Promise.all(['airports', 'runways', 'airport-frequencies', 'navaids'].map(csvFile));
-  for (const row of a.rows) {
+  // One file at a time, row by row, to keep peak memory low on small hosts.
+  await csvFile('airports', (row, ix) => { const a = { ix };
     const type = row[a.ix.type];
-    if (type === 'closed' || !(type in TYPE_RANK)) continue;
+    if (type === 'closed' || !(type in TYPE_RANK)) return;
     const ap = {
       id: row[a.ix.ident], type, rank: TYPE_RANK[type], name: row[a.ix.name],
       lat: num(row[a.ix.latitude_deg]), lon: num(row[a.ix.longitude_deg]), elev: num(row[a.ix.elevation_ft]),
       country: row[a.ix.iso_country], region: row[a.ix.iso_region], city: row[a.ix.municipality],
       icao: row[a.ix.icao_code] || row[a.ix.gps_code] || '', iata: row[a.ix.iata_code] || '', local: row[a.ix.local_code] || ''
     };
-    if (ap.lat == null || ap.lon == null) continue;
+    if (ap.lat == null || ap.lon == null) return;
     ap.search = (ap.name + ' ' + ap.city).toUpperCase();
     db.airports.push(ap);
     for (const k of [ap.id, ap.icao, ap.local, ap.iata]) if (k && !db.byId.has(k)) db.byId.set(k, ap);
-  }
+  });
   // ICAO/ident keys take priority over IATA/local aliases
   for (const ap of db.airports) { db.byId.set(ap.id, ap); }
   for (const ap of db.airports) { if (ap.icao && ap.rank <= (db.byId.get(ap.icao) || ap).rank) db.byId.set(ap.icao, ap); }
-  for (const row of r.rows) {
-    if (row[r.ix.closed] === '1') continue;
+  await csvFile('runways', (row, ix) => { const r = { ix };
+    if (row[r.ix.closed] === '1' || !db.byId.has(row[r.ix.airport_ident])) return;
     const k = row[r.ix.airport_ident];
     if (!db.runways.has(k)) db.runways.set(k, []);
     db.runways.get(k).push({
       len: num(row[r.ix.length_ft]), wid: num(row[r.ix.width_ft]), surface: row[r.ix.surface], lighted: row[r.ix.lighted] === '1',
       le: row[r.ix.le_ident], leHdg: num(row[r.ix.le_heading_degT]), he: row[r.ix.he_ident], heHdg: num(row[r.ix.he_heading_degT])
     });
-  }
-  for (const row of f.rows) {
+  });
+  await csvFile('airport-frequencies', (row, ix) => { const f = { ix };
     const k = row[f.ix.airport_ident];
     if (!db.freqs.has(k)) db.freqs.set(k, []);
     db.freqs.get(k).push({ type: row[f.ix.type], desc: row[f.ix.description], mhz: num(row[f.ix.frequency_mhz]) });
-  }
-  for (const row of n.rows) {
+  });
+  await csvFile('navaids', (row, ix) => { const n = { ix };
     const nv = {
       id: row[n.ix.ident], name: row[n.ix.name], type: row[n.ix.type], khz: num(row[n.ix.frequency_khz]),
       lat: num(row[n.ix.latitude_deg]), lon: num(row[n.ix.longitude_deg]), magVar: num(row[n.ix.magnetic_variation_deg])
     };
-    if (nv.lat == null || nv.lon == null) continue;
+    if (nv.lat == null || nv.lon == null) return;
     db.navaids.push(nv);
     if (!db.navById.has(nv.id)) db.navById.set(nv.id, []);
     db.navById.get(nv.id).push(nv);
-  }
+  });
   db.ready = true;
   console.log('Database ready: ' + db.airports.length + ' airports, ' + db.navaids.length + ' navaids');
 }
@@ -481,6 +484,6 @@ if (!process.env.RENDER && !process.env.NO_TLS) try {
   https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, handler).listen(TLS_PORT, '0.0.0.0').on('error', e => console.warn('HTTPS disabled: ' + e.message));
 } catch (e) { console.warn('HTTPS disabled: ' + e.message); }
 
-loadDb().catch(e => console.error('Database load failed: ' + e.message));
-loadPlates().catch(() => {});
-loadMetars().catch(() => {});
+loadDb().catch(e => console.error('Database load failed: ' + e.message))
+  .then(() => loadPlates()).catch(() => {})
+  .then(() => loadMetars()).catch(() => {});
